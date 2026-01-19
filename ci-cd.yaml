@@ -1,0 +1,63 @@
+# CI/CD Pipeline cho RE Shopping Cart Web App
+# Spring Boot 4.x | Java 21 | Gradle | MySQL | Docker
+#
+# Với GitLab: đổi tên file thành .gitlab-ci.yml hoặc cấu hình project dùng file này
+# Với GitHub Actions: chuyển vào .github/workflows/ci-cd.yaml
+
+stages:
+  - build
+  - docker
+  - deploy
+
+variables:
+  GRADLE_OPTS: "-Dorg.gradle.daemon=false"
+  GRADLE_USER_HOME: "$CI_PROJECT_DIR/.gradle"
+
+# --- Build & Test ---
+build:
+  stage: build
+  image: gradle:8-jdk21
+  script:
+    - chmod +x ./gradlew
+    - ./gradlew clean build --no-daemon
+  artifacts:
+    paths:
+      - build/libs/*.jar
+    expire_in: 1 hour
+  cache:
+    key: "${CI_COMMIT_REF_SLUG}-gradle"
+    paths:
+      - .gradle/caches
+      - .gradle/wrapper
+
+# --- Docker: build & push image ---
+docker-build:
+  stage: docker
+  image: docker:24
+  services:
+    - docker:24-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - docker build -t $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA -t $CI_REGISTRY_IMAGE:latest .
+    - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
+    - docker push $CI_REGISTRY_IMAGE:latest
+  needs:
+    - build
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "master"
+
+# --- Deploy (chạy tay, tùy môi trường) ---
+deploy:
+  stage: deploy
+  image: alpine:latest
+  script:
+    - echo "Deploy to your environment (ECS, EKS, EC2, Beanstalk...)"
+    - echo "Image: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+  needs:
+    - docker-build
+  when: manual
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "master"
